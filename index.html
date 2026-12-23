@@ -234,17 +234,29 @@ Toplam ${qCount} adet çoktan seçmeli soru üret.
 Slayt Metni:
 ${text}`;
 
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        });
+              const models = ["gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-3.8-flash"];
+        let data = null;
+        let lastErr = "";
 
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error?.message || "API hatası oluştu.");
+        for (const model of models) {
+          status.textContent = `Yapay zeka hazırlanıyor (${model})...`;
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { responseMimeType: "application/json" }
+            })
+          });
+          const json = await res.json();
+          if (res.ok) {
+            data = json;
+            break;
+          } else {
+            lastErr = json.error?.message || "API hatası oluştu.";
+          }
+        }
+        if (!data) throw new Error(lastErr);  
 
         const rawText = data.candidates[0].content.parts[0].text;
         const parsed = JSON.parse(rawText);
