@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ders Asistanı - Kütüphane & Quiz</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f4f6f9; color: #222; margin: 0; padding: 14px; }
+    .container { max-width: 760px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    h1 { font-size: 22px; margin-top: 0; color: #1a56db; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab-btn { flex: 1; padding: 10px; border: none; border-radius: 10px; background: #e5e7eb; color: #374151; font-weight: 600; cursor: pointer; margin-top: 0; }
+    .tab-btn.active { background: #1a56db; color: #fff; }
+    label { font-weight: 600; font-size: 14px; display: block; margin-top: 12px; margin-bottom: 5px; }
+    input[type="password"], input[type="text"], input[type="file"], input[type="number"], select {
+      width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 10px; font-size: 14px; background: #fff;
+    }
+    button {
+      background: #1a56db; color: #fff; border: none; border-radius: 10px; padding: 12px 16px;
+      font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 14px; width: 100%;
+    }
+    button:disabled { background: #9ca3af; cursor: not-allowed; }
+    button.danger { background: #dc2626; width: auto; padding: 6px 12px; font-size: 12px; margin-top: 0; }
+    button.secondary { background: #059669; }
+    .box { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px; margin-top: 16px; line-height: 1.6; }
+    .status { font-size: 13px; color: #1d4ed8; font-weight: 500; margin-top: 10px; }
+    .q-card { border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px; margin-top: 12px; background: #fff; }
+    .opt-btn {
+      display: block; width: 100%; text-align: left; background: #f3f4f6; color: #111;
+      border: 1px solid #d1d5db; padding: 10px 12px; border-radius: 8px; margin-top: 8px; font-weight: 400;
+    }
+    .opt-btn.correct { background: #dcfce7; border-color: #16a34a; color: #166534; font-weight: 600; }
+    .opt-btn.wrong { background: #fee2e2; border-color: #dc2626; color: #991b1b; font-weight: 600; }
+    .exp { font-size: 13px; margin-top: 8px; padding: 8px 10px; background: #eff6ff; border-radius: 8px; color: #1e40af; }
+    .score { font-size: 16px; font-weight: 700; text-align: center; margin-top: 14px; color: #111; }
+    .hidden { display: none; }
+    .flex-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    #summaryOutput { white-space: pre-wrap; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Ders Asistanı (Kütüphane & Quiz)</h1>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tabLib" onclick="switchTab('lib')">📚 Kayıtlı Derslerim</button>
+      <button class="tab-btn" id="tabNew" onclick="switchTab('new')">➕ Yeni Slayt Ekle</button>
+    </div>
+
+    <div id="newSection" class="hidden">
+      <label>Gemini API Anahtarın (sadece bu cihazda saklanır)</label>
+      <input type="password" id="apiKey" placeholder="AIza... ile başlayan anahtarını yapıştır" />
+
+      <label>Ders Adı</label>
+      <input type="text" id="courseInput" placeholder="Örn: Toplumsal Cinsiyet Eşitliği" />
+
+      <label>Konu / Hafta Adı</label>
+      <input type="text" id="topicInput" placeholder="Örn: 1. Hafta - Temel Kavramlar" />
+
+      <label>Hocanın Slaytı (PDF)</label>
+      <input type="file" id="pdfInput" accept="application/pdf" />
+
+      <label>Kaç Soruluk Quiz Olsun? (Önerilen: 5–15)</label>
+      <input type="number" id="qCount" value="10" min="3" max="20" />
+
+      <button id="runBtn" onclick="processPDF()">Slaytı Oku, Kaydet ve Quiz Oluştur</button>
+      <div id="status" class="status"></div>
+    </div>
+
+    <div id="libSection">
+      <label>Ders Seç</label>
+      <select id="courseSelect" onchange="populateTopics()">
+        <option value="">-- Önce bir ders ekleyin --</option>
+      </select>
+
+      <label>Konu Seç</label>
+      <select id="topicSelect" onchange="loadSelectedTopic()">
+        <option value="">-- Konu seçin --</option>
+      </select>
+    </div>
+
+    <div id="resultArea" class="hidden">
+      <div class="box">
+        <div class="flex-between">
+          <h3 style="margin:0;" id="resultTitle">Slayt Özeti</h3>
+          <button class="danger" onclick="deleteCurrentTopic()">Konuyu Sil</button>
+        </div>
+        <div id="summaryOutput" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="box">
+        <div class="flex-between">
+          <h3 style="margin:0;">Quiz</h3>
+          <button class="secondary" style="width:auto; margin-top:0; padding:6px 12px; font-size:13px;" onclick="resetQuiz()">🔄 Testi Sıfırla</button>
+        </div>
+        <div id="quizOutput"></div>
+        <div id="scoreOutput" class="score"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+    const apiKeyInput = document.getElementById("apiKey");
+    const savedKey = localStorage.getItem("gemini_api_key");
+    if (savedKey) apiKeyInput.value = savedKey;
+    apiKeyInput.addEventListener("change", () => localStorage.setItem("gemini_api_key", apiKeyInput.value.trim()));
+
+    const STORAGE_KEY = "ders_asistani_kutuphane_v1";
+    let library = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    let currentCourse = "";
+    let currentTopic = "";
+    let currentQuizData = [];
+    let correctCount = 0;
+    let wrongCount = 0;
+    let answered = {};
+
+    function saveLibrary() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(library));
+    }
+
+    function switchTab(tab) {
+      document.getElementById("tabLib").classList.toggle("active", tab === "lib");
+      document.getElementById("tabNew").classList.toggle("active", tab === "new");
+      document.getElementById("libSection").classList.toggle("hidden", tab !== "lib");
+      document.getElementById("newSection").classList.toggle("hidden", tab !== "new");
+      if (tab === "lib") populateCourses();
+    }
+
+    function populateCourses() {
+      const sel = document.getElementById("courseSelect");
+      const courses = Object.keys(library);
+      sel.innerHTML = courses.length
+        ? '<option value="">-- Ders seçin --</option>' + courses.map(c => `<option value="${c}">${c}</option>`).join("")
+        : '<option value="">-- Henüz kayıtlı ders yok --</option>';
+      if (currentCourse && library[currentCourse]) {
+        sel.value = currentCourse;
+        populateTopics();
+      } else {
+        document.getElementById("topicSelect").innerHTML = '<option value="">-- Konu seçin --</option>';
+      }
+    }
+
+    function populateTopics() {
+      const course = document.getElementById("courseSelect").value;
+      const tSel = document.getElementById("topicSelect");
+      if (!course || !library[course]) {
+        tSel.innerHTML = '<option value="">-- Önce ders seçin --</option>';
+        return;
+      }
+      const topics = Object.keys(library[course]);
+      tSel.innerHTML = '<option value="">-- Konu seçin --</option>' + topics.map(t => `<option value="${t}">${t}</option>`).join("");
+      if (currentTopic && library[course][currentTopic]) {
+        tSel.value = currentTopic;
+      }
+    }
+
+    function loadSelectedTopic() {
+      const course = document.getElementById("courseSelect").value;
+      const topic = document.getElementById("topicSelect").value;
+      if (!course || !topic || !library[course]?.[topic]) return;
+      currentCourse = course;
+      currentTopic = topic;
+      renderResult(course, topic, library[course][topic]);
+    }
+
+    function deleteCurrentTopic() {
+      if (!currentCourse || !currentTopic) return;
+      if (!confirm(`"${currentCourse} - ${currentTopic}" silinsin mi?`)) return;
+      delete library[currentCourse][currentTopic];
+      if (Object.keys(library[currentCourse]).length === 0) delete library[currentCourse];
+      saveLibrary();
+      currentTopic = "";
+      document.getElementById("resultArea").classList.add("hidden");
+      populateCourses();
+    }
+
+    async function extractTextFromPDF(file, statusEl) {
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      let fullText = "";
+      for (let i = 1; i <= pdf.numPages; i++) {
+        statusEl.textContent = `PDF okunuyor... Sayfa ${i} / ${pdf.numPages}`;
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        fullText += content.items.map(item => item.str).join(" ") + "\n";
+        if (fullText.length > 45000) break;
+      }
+      return fullText.slice(0, 45000);
+    }
+
+    async function processPDF() {
+      const apiKey = apiKeyInput.value.trim();
+      const course = document.getElementById("courseInput").value.trim();
+      const topic = document.getElementById("topicInput").value.trim();
+      const file = document.getElementById("pdfInput").files[0];
+      const qCount = parseInt(document.getElementById("qCount").value) || 10;
+      const status = document.getElementById("status");
+      const btn = document.getElementById("runBtn");
+
+      if (!apiKey) return alert("Lütfen Gemini API anahtarını gir.");
+      if (!course) return alert("Lütfen bir Ders Adı yaz.");
+      if (!topic) return alert("Lütfen bir Konu / Hafta Adı yaz.");
+      if (!file) return alert("Lütfen bir PDF dosyası seç.");
+      localStorage.setItem("gemini_api_key", apiKey);
+
+      btn.disabled = true;
+      status.textContent = "PDF hazırlanıyor...";
+
+      try {
+        const text = await extractTextFromPDF(file, status);
+        if (!text.trim()) throw new Error("PDF içinde okunabilir metin bulunamadı.");
+
+        status.textContent = "Yapay zeka özeti ve quizi hazırlıyor...";
+
+        const prompt = `Sen bir üniversite ders asistanısın. Aşağıdaki ders slaytı metnini Türkçe olarak analiz et.
+Sadece aşağıdaki JSON formatında cevap ver, başka hiçbir yazı ekleme:
+{
+  "ozet": "Konuyu sınavlık, net ve madde madde özetleyen kapsamlı metin",
+  "sorular": [
+    {
+      "soru": "Soru metni",
+      "secenekler": ["A) ...", "B) ...", "C) ...", "D) ..."],
+      "dogruIndex": 0,
+      "aciklama": "Doğru cevabın kısa açıklaması"
+    }
+  ]
+}
+Toplam ${qCount} adet çoktan seçmeli soru üret.
+
+Slayt Metni:
+${text}`;
+
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error?.message || "API hatası oluştu.");
+
+        const rawText = data.candidates[0].content.parts[0].text;
+        const parsed = JSON.parse(rawText);
+
+        if (!library[course]) library[course] = {};
+        library[course][topic] = parsed;
+        saveLibrary();
+
+        currentCourse = course;
+        currentTopic = topic;
+        status.textContent = "Kaydedildi! Artık Kayıtlı Derslerim sekmesinden istediğin zaman açabilirsin.";
+        renderResult(course, topic, parsed);
+        switchTab("lib");
+      } catch (err) {
+        status.textContent = "Hata: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderResult(course, topic, data) {
+      document.getElementById("resultTitle").textContent = `${course} — ${topic}`;
+      document.getElementById("summaryOutput").textContent = data.ozet || "";
+      currentQuizData = data.sorular || [];
+      resetQuiz();
+      document.getElementById("resultArea").classList.remove("hidden");
+    }
+
+    function resetQuiz() {
+      correctCount = 0;
+      wrongCount = 0;
+      answered = {};
+      const quizDiv = document.getElementById("quizOutput");
+      quizDiv.innerHTML = "";
+      document.getElementById("scoreOutput").textContent = "";
+
+      currentQuizData.forEach((q, qi) => {
+        const card = document.createElement("div");
+        card.className = "q-card";
+        card.innerHTML = `<strong>${qi + 1}. ${q.soru}</strong>`;
+
+        const expDiv = document.createElement("div");
+        expDiv.className = "exp hidden";
+        expDiv.textContent = "Açıklama: " + (q.aciklama || "");
+
+        q.secenekler.forEach((opt, oi) => {
+          const btn = document.createElement("button");
+          btn.className = "opt-btn";
+          btn.textContent = opt;
+          btn.onclick = () => {
+            if (answered[qi]) return;
+            answered[qi] = true;
+            const allBtns = card.querySelectorAll(".opt-btn");
+            allBtns[q.dogruIndex].classList.add("correct");
+            if (oi === q.dogruIndex) {
+              correctCount++;
+            } else {
+              btn.classList.add("wrong");
+              wrongCount++;
+            }
+            expDiv.classList.remove("hidden");
+            document.getElementById("scoreOutput").textContent = `Doğru: ${correctCount} | Yanlış: ${wrongCount}`;
+          };
+          card.appendChild(btn);
+        });
+
+        card.appendChild(expDiv);
+        quizDiv.appendChild(card);
+      });
+    }
+
+    populateCourses();
+  </script>
+</body>
+</html>
